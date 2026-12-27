@@ -9,9 +9,13 @@ CPURenderer::CPURenderer(size_t imageWidth, size_t imageHeight,
                          Buffer<Pixel> &imageBuffer, size_t spp)
     : imageWidth_(imageWidth), imageHeight_(imageHeight), world_(world),
       cam_(cam), imageBuffer_(imageBuffer), pcg32Buffer(imageBuffer.getSize()),
-      spp_(spp) {
+      accum_(imageBuffer.getSize()), spp_(spp) {
 
+  for (auto &acc : accum_.getData())
+    acc = Vec3{0.0};
   splitIntoTiles(64, 64);
+  // Each pixel owns a PCG stream so tiles can run in parallel; streams advance
+  // across render() calls, making successive frames independent samples.
   std::random_device rd;
   pcg32 master(rd());
   for (auto &pcg : pcg32Buffer.getData()) {
@@ -34,23 +38,28 @@ void CPURenderer::renderTiles(Tile &tile, Camera &cam, HittableList &world_) {
     for (size_t x = tile.fromX_; x < tile.fromX_ + tile.width_; ++x) {
       Vec3 col{0.0, 0.0, 0.0};
       for (size_t s = 0; s < spp_; ++s) {
-        Ray r = cam.getRay(x, y);
         auto &seed = pcg32Buffer[y * imageWidth_ + x];
+        // Sub-pixel jitter: jittered primary rays anti-alias edges and filter
+        // high-frequency patterns such as the checkerboard.
+        Ray r = cam.getRay(static_cast<double>(x) + randomDouble(seed, 0, 1),
+                           static_cast<double>(y) + randomDouble(seed, 0, 1));
         col += rayColor(0, seed, r, Vec3{1.0, 1.0, 1.0});
         seed.discard(1);
       }
-      col /= static_cast<double>(spp_);
-
-      imageBuffer_[y * imageWidth_ + x] =
-          Pixel{toByte(col.x), toByte(col.y), toByte(col.z)};
+      auto idx = y * imageWidth_ + x;
+      // Add this call's samples to the float accumulator and emit the running
+      // mean.
+      accum_[idx] += col;
+      Vec3 avg = accum_[idx] / static_cast<double>(samplesDone_);
+      imageBuffer_[idx] = Pixel{toByte(avg.x), toByte(avg.y), toByte(avg.z)};
     }
   }
 }
 
 Vec3 CPURenderer::rayColor(size_t depth, pcg32 &rng, Ray r, Vec3 attenuation) {
 
-  if (depth == 1000)
-    return {1, 0, 1};
+  if (depth >= cam_.maxDepth_)
+    return {0, 0, 0};
   depth++;
 
   Ray scattered;
@@ -59,16 +68,18 @@ Vec3 CPURenderer::rayColor(size_t depth, pcg32 &rng, Ray r, Vec3 attenuation) {
   if (hit) {
     if (hitInf.mat->scatter(rng, r, hitInf, attenuation, scattered))
       return attenuation * rayColor(depth, rng, scattered, attenuation);
+    return {0, 0, 0};
   } else {
     auto a = 0.5 * (normalize(r.dir_).y + 1);
     Vec3 down{0.5, 0.7, 1.0};
     Vec3 up{1, 1, 1.0};
     return a * down + (1 - a) * up;
-    return {1, 1, 1};
   }
-  return {1, 0, 0};
 }
 bool CPURenderer::render() {
+  // Advance the sample count before the parallel loop so renderTiles() divides
+  // the accumulator by the inclusive total.
+  samplesDone_ += spp_;
   tbb::parallel_for(size_t(0), tiles_.size(),
                     [this](size_t i) { renderTiles(tiles_[i], cam_, world_); });
   return true;

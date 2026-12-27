@@ -21,9 +21,10 @@ public:
             0.5 * normalize(up) * viewPortHeight + 0.5 * u + 0.5 * v),
         maxDepth_(maxDepth_) {}
 
-  Ray getRay(size_t x, size_t y) {
-    return {orig_, higherLeftCorner + static_cast<double>(x) * u +
-                       static_cast<double>(y) * v};
+  // x and y may be fractional: the renderer jitters them within the pixel for
+  // stochastic anti-aliasing.
+  Ray getRay(double x, double y) {
+    return {orig_, higherLeftCorner + x * u + y * v};
   }
   Vec3 orig_;
   Vec3 u, v;

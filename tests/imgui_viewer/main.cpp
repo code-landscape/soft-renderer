@@ -42,7 +42,7 @@ void initRayChasing() {
           -5.0001,
           0,
       },
-      5, std::make_shared<Lambert>()));
+      5, std::make_shared<Solid>(Vec3{0.8, 0.3, 0.3})));
 
   world.add(std::make_shared<Sphere>(
       Vec3{
@@ -60,13 +60,29 @@ void initRayChasing() {
       },
       4, std::make_shared<Metal>()));
 
-  world.add(std::make_shared<Plane>(Vec3{0, 0, 0}, Vec3{0, -1, 0},
-                                    std::make_shared<Lambert>()));
+  world.add(std::make_shared<Sphere>(
+      Vec3{-7, -2.0001, -10}, 2,
+      std::make_shared<Solid>(Vec3{0.2, 0.45, 0.8})));
+
+  world.add(std::make_shared<Plane>(
+      Vec3{0, 0, 0}, Vec3{0, -1, 0},
+      std::make_shared<Checker>(Vec3{0.9, 0.9, 0.9}, Vec3{0.15, 0.2, 0.3},
+                                0.5)));
+
+  // pyramid: 4 triangles
+  auto pyramidMat = std::make_shared<Solid>(Vec3{0.9, 0.45, 0.1});
+  Vec3 pa{5.5, 0, -14.5}, pb{10.5, 0, -14.5}, pc{10.5, 0, -9.5},
+      pd{5.5, 0, -9.5}, apex{8, -4, -12};
+  world.add(std::make_shared<Triangle>(pa, pb, apex, pyramidMat));
+  world.add(std::make_shared<Triangle>(pb, pc, apex, pyramidMat));
+  world.add(std::make_shared<Triangle>(pc, pd, apex, pyramidMat));
+  world.add(std::make_shared<Triangle>(pd, pa, apex, pyramidMat));
 }
 
 void draw() {
+  // Progressive accumulation: each call adds one sample per pixel and the
+  // renderer writes the running average into g_ImageBuffer.
   renderer.render();
-
   SDL_UpdateTexture(g_Texture, &g_Rect, g_ImageBuffer.getRawData(),
                     3 * g_windowWidth);
   auto dstrect = SDL_FRect{0, 0, g_windowWidth, g_windowHeight};

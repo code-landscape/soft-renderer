@@ -6,10 +6,14 @@
 #include "Hittable.hpp"
 #include "Ray.hpp"
 #include "pcg/pcg_random.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <tbb/parallel_for.h>
 
-static inline uint8_t toByte(double col) { return int(col * 255.999); }
+static inline uint8_t toByte(double col) {
+  return static_cast<uint8_t>(std::lround(std::clamp(col, 0.0, 1.0) * 255.0));
+}
 
 class CPURenderer {
 public:
@@ -35,7 +39,12 @@ private:
   Camera &cam_;
   Buffer<Pixel> &imageBuffer_;
   Buffer<pcg32> pcg32Buffer;
+  // Float sum of every sample per pixel across render() calls; the running mean
+  // is written to the 8-bit image buffer.
+  Buffer<Vec3> accum_;
   size_t spp_;
+  // Total samples per pixel accumulated so far (advanced by spp_ per render()).
+  size_t samplesDone_{0};
   std::vector<Tile> tiles_;
 
   void splitIntoTiles(size_t tileWidth, size_t tileHeight);
